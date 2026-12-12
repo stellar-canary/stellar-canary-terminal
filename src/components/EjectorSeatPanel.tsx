@@ -1,0 +1,329 @@
+import { Check, Copy, ExternalLink, ShieldOff, Zap } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import {
+  EjectorSeat,
+  NetworkId,
+  TRIGGER_CRITICAL_SCORE,
+  TRIGGER_FLAG_TOGGLE,
+  TRIGGER_SIGNER_CHANGE,
+  TRIGGER_SUPPLY_SPIKE,
+  TRIGGER_TOML_TAMPER,
+  WatchedAsset,
+} from '../types';
+
+interface EjectorSeatPanelProps {
+  network: NetworkId;
+  assets: WatchedAsset[];
+  seats: EjectorSeat[];
+  walletAddress: string;
+  selectedAssetId: string;
+  onSelectAssetId: (id: string) => void;
+  onArmSeat: (payload: {
+    network: NetworkId;
+    owner: string;
+    assetId: string;
+    exitAsset: 'USDC' | 'XLM';
+    amount: string;
+    minExitAmount: string;
+    triggerMask: number;
+    minSeverity: number;
+  }) => Promise<void>;
+  onDisarmSeat: (id: string) => Promise<void>;
+  onManualEject: (id: string) => Promise<void>;
+}
+
+const TRIGGERS = [
+  { flag: TRIGGER_FLAG_TOGGLE, label: 'Flag Toggle (Clawback/Freeze)' },
+  { flag: TRIGGER_SIGNER_CHANGE, label: 'Signer / Multisig Change' },
+  { flag: TRIGGER_TOML_TAMPER, label: 'stellar.toml Tamper' },
+  { flag: TRIGGER_SUPPLY_SPIKE, label: 'Sudden Supply Mint' },
+  { flag: TRIGGER_CRITICAL_SCORE, label: 'Critical Score (<40)' },
+];
+
+export function EjectorSeatPanel({
+  network,
+  assets,
+  seats,
+  walletAddress,
+  selectedAssetId,
+  onSelectAssetId,
+  onArmSeat,
+  onDisarmSeat,
+  onManualEject,
+}: EjectorSeatPanelProps) {
+  const [exitAsset, setExitAsset] = useState<'USDC' | 'XLM'>('XLM');
+  const [amount, setAmount] = useState('100');
+  const [minExitAmount, setMinExitAmount] = useState('90');
+  const [triggerMask, setTriggerMask] = useState(
+    TRIGGER_FLAG_TOGGLE | TRIGGER_SIGNER_CHANGE | TRIGGER_TOML_TAMPER
+  );
+  const [minSeverity, setMinSeverity] = useState(75);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!selectedAssetId && assets.length > 0) {
+      onSelectAssetId(assets[0].id);
+    }
+  }, [assets, selectedAssetId, onSelectAssetId]);
+
+  function toggleFlag(flag: number) {
+    setTriggerMask((prev) => (prev & flag ? prev & ~flag : prev | flag));
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (!walletAddress.trim()) {
+      setError('Enter a Stellar G... wallet address in the top bar (or create a Testnet Sandbox).');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await onArmSeat({
+        network,
+        owner: walletAddress.trim(),
+        assetId: selectedAssetId,
+        exitAsset,
+        amount,
+        minExitAmount,
+        triggerMask,
+        minSeverity,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to arm seat');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  function copyXdr(id: string, xdr: string) {
+    void navigator.clipboard.writeText(xdr);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(null), 1500);
+  }
+
+  return (
+    <section className="rounded-xl border border-slate-800/90 bg-[#111827]/90 overflow-hidden flex flex-col">
+      <div className="px-4 py-3 border-b border-slate-800">
+        <h2 className="text-sm font-semibold text-white flex items-center gap-2">
+          <Zap className="w-4 h-4 text-amber-400" />
+          Non-Custodial Ejector Seat Console
+        </h2>
+        <p className="text-xs text-slate-400">
+          Tokens never leave your wallet. Arm an automated exit policy &amp; inspect the real Stellar XDR.
+        </p>
+      </div>
+
+      <form onSubmit={handleSubmit} className="p-4 space-y-3 border-b border-slate-800/80 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block text-slate-400 mb-1">Watched Asset</label>
+            <select
+              value={selectedAssetId}
+              onChange={(e) => onSelectAssetId(e.target.value)}
+              className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white focus:outline-none focus:border-amber-500"
+            >
+              {assets.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.code} ({a.issuer.slice(0, 6)}...{a.issuer.slice(-4)})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-slate-400 mb-1">Exit Asset</label>
+            <select
+              value={exitAsset}
+              onChange={(e) => setExitAsset(e.target.value as 'USDC' | 'XLM')}
+              className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white focus:outline-none focus:border-amber-500"
+            >
+              <option value="XLM">XLM (Native)</option>
+              <option value="USDC">USDC</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-slate-400 mb-1">Max Exit Amount</label>
+            <input
+              type="text"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 font-mono text-white focus:outline-none focus:border-amber-500"
+              required
+            />
+          </div>
+          <div>
+            <label className="block text-slate-400 mb-1">Min Output ({exitAsset})</label>
+            <input
+              type="text"
+              value={minExitAmount}
+              onChange={(e) => setMinExitAmount(e.target.value)}
+              className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 font-mono text-white focus:outline-none focus:border-amber-500"
+              required
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-slate-400 mb-1.5">
+            Trigger Conditions (Bitmask: {triggerMask})
+          </label>
+          <div className="flex flex-wrap gap-1.5">
+            {TRIGGERS.map((t) => {
+              const active = (triggerMask & t.flag) !== 0;
+              return (
+                <button
+                  type="button"
+                  key={t.flag}
+                  onClick={() => toggleFlag(t.flag)}
+                  className={`px-2 py-1 rounded-md border text-[11px] transition ${
+                    active
+                      ? 'bg-amber-500/20 border-amber-500/50 text-amber-200'
+                      : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div>
+          <div className="flex justify-between text-slate-400 mb-1">
+            <span>Min Alert Severity</span>
+            <span className="font-mono text-amber-300">{minSeverity}/100</span>
+          </div>
+          <input
+            type="range"
+            min={30}
+            max={100}
+            value={minSeverity}
+            onChange={(e) => setMinSeverity(Number(e.target.value))}
+            className="w-full accent-amber-500"
+          />
+        </div>
+
+        {error && (
+          <div className="p-2 rounded bg-rose-500/15 border border-rose-500/30 text-rose-300">
+            {error}
+          </div>
+        )}
+
+        <button
+          type="submit"
+          disabled={submitting || !selectedAssetId}
+          className="w-full py-2 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-semibold transition flex items-center justify-center gap-1.5"
+        >
+          <Zap className="w-3.5 h-3.5" />
+          {submitting ? 'Arming Seat & Building XDR...' : 'Arm Non-Custodial Ejector Seat'}
+        </button>
+      </form>
+
+      {/* Armed / Triggered Seats */}
+      <div className="p-4 space-y-2.5 max-h-96 overflow-y-auto text-xs">
+        {seats.length === 0 ? (
+          <p className="text-slate-500 text-center py-4">
+            No Ejector Seats armed on {network}.
+          </p>
+        ) : (
+          seats.map((seat) => (
+            <div
+              key={seat.id}
+              className={`p-3 rounded-lg border space-y-2 ${
+                seat.status === 'triggered'
+                  ? 'bg-rose-500/10 border-rose-500/40'
+                  : seat.status === 'armed'
+                  ? 'bg-slate-900/90 border-amber-500/30'
+                  : 'bg-slate-900/40 border-slate-800 opacity-60'
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <div className="font-semibold text-white">
+                  {seat.amount} {seat.watchedCode} → ≥{seat.minExitAmount} {seat.exitAsset}
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded font-mono text-[10px] uppercase ${
+                    seat.status === 'triggered'
+                      ? 'bg-rose-500/25 text-rose-200'
+                      : seat.status === 'armed'
+                      ? 'bg-emerald-500/20 text-emerald-300'
+                      : 'bg-slate-800 text-slate-400'
+                  }`}
+                >
+                  {seat.status}
+                </span>
+              </div>
+
+              <div className="font-mono text-[11px] text-slate-400">
+                Owner: {seat.owner.slice(0, 8)}...{seat.owner.slice(-6)} · Mask {seat.triggerMask} ·
+                Sev ≥{seat.minSeverity}
+              </div>
+
+              {seat.executionNote && (
+                <div className="text-[11px] text-amber-200 bg-black/25 px-2.5 py-1.5 rounded">
+                  {seat.executionNote}
+                </div>
+              )}
+
+              {seat.executionTxHash && (
+                <a
+                  href={`https://stellar.expert/explorer/${
+                    seat.network === 'mainnet' ? 'public' : 'testnet'
+                  }/tx/${seat.executionTxHash}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] font-mono text-sky-300 hover:underline"
+                >
+                  Verified On-Chain Exit Tx: {seat.executionTxHash.slice(0, 14)}...
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => copyXdr(seat.id, seat.unsignedXdr)}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-mono"
+                >
+                  {copiedId === seat.id ? (
+                    <>
+                      <Check className="w-3 h-3 text-emerald-400" /> Copied XDR
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3 h-3" /> Copy Escape XDR
+                    </>
+                  )}
+                </button>
+
+                {seat.status === 'armed' && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void onManualEject(seat.id)}
+                      className="px-2 py-1 rounded bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/30 text-[11px]"
+                    >
+                      Manual Eject
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void onDisarmSeat(seat.id)}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px]"
+                    >
+                      <ShieldOff className="w-3 h-3" /> Disarm
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+    </section>
+  );
+}

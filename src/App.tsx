@@ -1,0 +1,222 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  addWatchedAsset,
+  armEjectorSeat,
+  createSandbox,
+  disarmEjectorSeat,
+  fetchState,
+  manualEjectSeat,
+  mutateSandbox,
+  removeWatchedAsset,
+  simulateIncident,
+} from './api';
+import { AlertAndDrillPanel } from './components/AlertAndDrillPanel';
+import { AssetInspector } from './components/AssetInspector';
+import { AssetTable } from './components/AssetTable';
+import { EjectorSeatPanel } from './components/EjectorSeatPanel';
+import { HeaderBar } from './components/HeaderBar';
+import { NetworkId, TriggerType, WatchtowerStateResponse, WatchedAsset } from './types';
+
+export default function App() {
+  const [network, setNetwork] = useState<NetworkId>('testnet');
+  const [data, setData] = useState<WatchtowerStateResponse | null>(null);
+  const [sseConnected, setSseConnected] = useState(false);
+  const [countdownSec, setCountdownSec] = useState(5);
+  const [walletAddress, setWalletAddress] = useState('');
+  const [inspectedAsset, setInspectedAsset] = useState<WatchedAsset | null>(null);
+  const [selectedSeatAssetId, setSelectedSeatAssetId] = useState('');
+
+  const refreshState = useCallback(async (net: NetworkId) => {
+    try {
+      const next = await fetchState(net);
+      setData(next);
+      if (net === 'testnet' && next.sandbox?.holderPublic) {
+        setWalletAddress((prev) => prev || next.sandbox!.holderPublic);
+      }
+    } catch (err) {
+      console.error('Failed to fetch state:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshState(network);
+    setSelectedSeatAssetId('');
+  }, [network, refreshState]);
+
+  // 5-second countdown ticker
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setCountdownSec((prev) => (prev <= 1 ? 5 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  // Live SSE stream from Watchtower
+  useEffect(() => {
+    const es = new EventSource('/api/stream');
+    es.addEventListener('connected', () => setSseConnected(true));
+    es.addEventListener('tick', () => {
+      setCountdownSec(5);
+      void refreshState(network);
+    });
+    es.addEventListener('alert', () => void refreshState(network));
+    es.addEventListener('seat_triggered', () => void refreshState(network));
+    es.addEventListener('seat_armed', () => void refreshState(network));
+    es.addEventListener('snapshot', () => void refreshState(network));
+    es.onerror = () => setSseConnected(false);
+
+    return () => {
+      es.close();
+      setSseConnected(false);
+    };
+  }, [network, refreshState]);
+
+  async function handleConnectFreighter() {
+    const freighter = (window as unknown as { freighterApi?: { getPublicKey: () => Promise<string> } })
+      .freighterApi;
+    if (freighter) {
+      try {
+        const key = await freighter.getPublicKey();
+        if (key) setWalletAddress(key);
+        return;
+      } catch {
+        // Fallback below
+      }
+    }
+    if (data?.sandbox?.holderPublic) {
+      setWalletAddress(data.sandbox.holderPublic);
+    } else {
+      alert(
+        'Freighter browser extension not detected. Paste any Stellar G... address or launch the Testnet Sandbox to auto-populate a funded holder key.'
+      );
+    }
+  }
+
+  const assets = data?.assets ?? [];
+  const snapshots = data?.snapshots ?? {};
+  const alerts = data?.alerts ?? [];
+  const seats = data?.seats ?? [];
+
+  const avgScore =
+    assets.length > 0
+      ? Math.round(
+          assets.reduce((acc, a) => acc + (snapshots[a.id]?.risk.score ?? 0), 0) / assets.length
+        )
+      : 0;
+  const armedCount = seats.filter((s) => s.status === 'armed').length;
+
+  return (
+    <div className="min-h-screen bg-[#090d16] text-slate-100">
+      <HeaderBar
+        network={network}
+        onNetworkChange={setNetwork}
+        latestLedger={data?.latestLedger ?? 0}
+        countdownSec={countdownSec}
+        sseConnected={sseConnected}
+        walletAddress={walletAddress}
+        onWalletChange={setWalletAddress}
+        onConnectFreighter={() => void handleConnectFreighter()}
+      />
+
+      <main className="max-w-7xl mx-auto px-4 py-6 space-y-6">
+        {/* Stats Ribbon */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="p-4 rounded-xl border border-slate-800 bg-[#111827]/90">
+            <div className="text-[11px] uppercase tracking-wider text-slate-400">
+              Watched Issuers
+            </div>
+            <div className="text-2xl font-bold font-mono text-white mt-1">{assets.length}</div>
+          </div>
+          <div className="p-4 rounded-xl border border-slate-800 bg-[#111827]/90">
+            <div className="text-[11px] uppercase tracking-wider text-slate-400">
+              Avg Trust Score
+            </div>
+            <div className="text-2xl font-bold font-mono text-emerald-400 mt-1">
+              {avgScore}/100
+            </div>
+          </div>
+          <div className="p-4 rounded-xl border border-slate-800 bg-[#111827]/90">
+            <div className="text-[11px] uppercase tracking-wider text-slate-400">
+              Red-Flag Alerts
+            </div>
+            <div className="text-2xl font-bold font-mono text-rose-400 mt-1">{alerts.length}</div>
+          </div>
+          <div className="p-4 rounded-xl border border-slate-800 bg-[#111827]/90">
+            <div className="text-[11px] uppercase tracking-wider text-slate-400">
+              Armed Ejector Seats
+            </div>
+            <div className="text-2xl font-bold font-mono text-amber-400 mt-1">{armedCount}</div>
+          </div>
+        </div>
+
+        {/* Live Asset Table */}
+        <AssetTable
+          network={network}
+          assets={assets}
+          snapshots={snapshots}
+          onInspect={(asset) => setInspectedAsset(asset)}
+          onSelectForSeat={(asset) => setSelectedSeatAssetId(asset.id)}
+          onAddAsset={async (code, issuer) => {
+            await addWatchedAsset({ network, code, issuer });
+            await refreshState(network);
+          }}
+          onRemoveAsset={async (id) => {
+            await removeWatchedAsset(id);
+            await refreshState(network);
+          }}
+        />
+
+        {/* Lower Split: Ejector Seat Console + Alert Feed / Drill Lab */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <EjectorSeatPanel
+            network={network}
+            assets={assets}
+            seats={seats}
+            walletAddress={walletAddress}
+            selectedAssetId={selectedSeatAssetId}
+            onSelectAssetId={setSelectedSeatAssetId}
+            onArmSeat={async (payload) => {
+              await armEjectorSeat(payload);
+              await refreshState(network);
+            }}
+            onDisarmSeat={async (id) => {
+              await disarmEjectorSeat(id);
+              await refreshState(network);
+            }}
+            onManualEject={async (id) => {
+              await manualEjectSeat(id);
+              await refreshState(network);
+            }}
+          />
+
+          <AlertAndDrillPanel
+            network={network}
+            assets={assets}
+            alerts={alerts}
+            sandbox={data?.sandbox ?? null}
+            onSimulate={async (assetId: string, triggerType: TriggerType) => {
+              await simulateIncident({ assetId, triggerType });
+              await refreshState(network);
+            }}
+            onCreateSandbox={async () => {
+              const res = (await createSandbox()) as { holderPublic?: string; asset?: WatchedAsset };
+              if (res.holderPublic) setWalletAddress(res.holderPublic);
+              if (res.asset?.id) setSelectedSeatAssetId(res.asset.id);
+              await refreshState('testnet');
+            }}
+            onMutateSandbox={async (action) => {
+              await mutateSandbox(action);
+              await refreshState('testnet');
+            }}
+          />
+        </div>
+      </main>
+
+      <AssetInspector
+        asset={inspectedAsset}
+        snapshot={inspectedAsset ? snapshots[inspectedAsset.id] : undefined}
+        onClose={() => setInspectedAsset(null)}
+      />
+    </div>
+  );
+}
