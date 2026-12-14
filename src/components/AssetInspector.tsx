@@ -1,5 +1,7 @@
 import { ExternalLink, X } from 'lucide-react';
-import { AssetSnapshot, WatchedAsset } from '../types';
+import { useEffect, useState } from 'react';
+import { fetchAssetHistory } from '../api';
+import { AssetSnapshot, CanaryAlert, WatchedAsset } from '../types';
 
 interface AssetInspectorProps {
   asset: WatchedAsset | null;
@@ -8,6 +10,39 @@ interface AssetInspectorProps {
 }
 
 export function AssetInspector({ asset, snapshot, onClose }: AssetInspectorProps) {
+  const [history, setHistory] = useState<AssetSnapshot[]>([]);
+  const [assetAlerts, setAssetAlerts] = useState<CanaryAlert[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+
+  useEffect(() => {
+    if (!asset) {
+      setHistory([]);
+      setAssetAlerts([]);
+      return;
+    }
+    let cancelled = false;
+    setLoadingHistory(true);
+    void fetchAssetHistory(asset.id)
+      .then((res) => {
+        if (!cancelled) {
+          setHistory(res.history || []);
+          setAssetAlerts(res.alerts || []);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setHistory([]);
+          setAssetAlerts([]);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingHistory(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [asset]);
+
   if (!asset) return null;
 
   const explorerBase =
@@ -119,6 +154,92 @@ export function AssetInspector({ asset, snapshot, onClose }: AssetInspectorProps
                   XLM Bid Depth: {snapshot.xlmBidDepth} XLM · Accounts: {snapshot.numAccounts}
                 </div>
               </div>
+            </div>
+
+            {/* Trust Score Timeline & Snapshot History */}
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <span className="font-semibold text-slate-200 uppercase tracking-wider text-[11px]">
+                  Trust Score Timeline ({history.length} snapshots)
+                </span>
+                {loadingHistory && <span className="text-[11px] text-slate-400">Loading...</span>}
+              </div>
+
+              {history.length > 0 ? (
+                <div className="space-y-3">
+                  <div className="flex items-end gap-1 h-14 p-2 rounded-lg bg-slate-900 border border-slate-800">
+                    {[...history].reverse().map((snap) => {
+                      const hPct = Math.max(10, snap.risk.score);
+                      const color =
+                        snap.risk.score >= 82
+                          ? 'bg-emerald-500'
+                          : snap.risk.score >= 60
+                          ? 'bg-amber-500'
+                          : 'bg-rose-500';
+                      return (
+                        <div
+                          key={snap.id}
+                          title={`${new Date(snap.checkedAt).toLocaleTimeString()} · ${snap.risk.score}/100 (${snap.risk.grade})`}
+                          className={`flex-1 rounded-t ${color} opacity-85 hover:opacity-100 transition-opacity`}
+                          style={{ height: `${hPct}%` }}
+                        />
+                      );
+                    })}
+                  </div>
+
+                  <div className="max-h-40 overflow-y-auto rounded-lg border border-slate-800">
+                    <table className="w-full text-left border-collapse font-mono text-[11px]">
+                      <thead className="bg-slate-900/90 text-slate-400 sticky top-0">
+                        <tr>
+                          <th className="py-1.5 px-2.5">Time</th>
+                          <th className="py-1.5 px-2">Ledger</th>
+                          <th className="py-1.5 px-2">Score</th>
+                          <th className="py-1.5 px-2 text-right">Supply</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800/70">
+                        {history.slice(0, 10).map((h) => (
+                          <tr key={h.id} className="text-slate-300">
+                            <td className="py-1.5 px-2.5">
+                              {new Date(h.checkedAt).toLocaleTimeString()}
+                            </td>
+                            <td className="py-1.5 px-2">#{h.ledgerSequence}</td>
+                            <td className="py-1.5 px-2">
+                              {h.risk.score}/100 ({h.risk.grade})
+                            </td>
+                            <td className="py-1.5 px-2 text-right">
+                              {Number.parseFloat(h.supply || '0').toLocaleString(undefined, {
+                                maximumFractionDigits: 0,
+                              })}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ) : (
+                !loadingHistory && (
+                  <div className="text-slate-500">No historical snapshots recorded yet.</div>
+                )
+              )}
+
+              {assetAlerts.length > 0 && (
+                <div className="mt-3 space-y-1.5">
+                  <div className="font-semibold text-slate-200 uppercase tracking-wider text-[11px]">
+                    Asset Alerts ({assetAlerts.length})
+                  </div>
+                  {assetAlerts.slice(0, 5).map((al) => (
+                    <div
+                      key={al.id}
+                      className="px-2.5 py-1.5 rounded bg-rose-500/10 border border-rose-500/30 text-rose-200 flex items-center justify-between"
+                    >
+                      <span className="truncate pr-2">{al.title}</span>
+                      <span className="font-mono text-[10px] shrink-0">SEV {al.severity}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         )}
