@@ -18,7 +18,15 @@ import { AssetInspector } from './components/AssetInspector';
 import { AssetTable } from './components/AssetTable';
 import { EjectorSeatPanel } from './components/EjectorSeatPanel';
 import { HeaderBar } from './components/HeaderBar';
-import { NetworkId, TriggerType, WatchtowerStateResponse, WatchedAsset } from './types';
+import {
+  AssetSnapshot,
+  CanaryAlert,
+  EjectorSeat,
+  NetworkId,
+  TriggerType,
+  WatchtowerStateResponse,
+  WatchedAsset,
+} from './types';
 
 export default function App() {
   const [network, setNetwork] = useState<NetworkId>('testnet');
@@ -54,18 +62,89 @@ export default function App() {
     return () => clearInterval(timer);
   }, []);
 
-  // Live SSE stream from Watchtower
+  // Live SSE stream from Watchtower (apply matching-network events directly)
   useEffect(() => {
     const es = new EventSource(`${API_BASE}/api/stream`);
     es.addEventListener('connected', () => setSseConnected(true));
-    es.addEventListener('tick', () => {
-      setCountdownSec(5);
-      void refreshState(network);
+
+    es.addEventListener('tick', (ev) => {
+      try {
+        const payload = JSON.parse((ev as MessageEvent).data) as {
+          network: NetworkId;
+          ledgerSequence: number;
+          checkedAt: string;
+          snapshots: AssetSnapshot[];
+        };
+        if (payload.network !== network) return;
+        setCountdownSec(5);
+        setData((prev) => {
+          if (!prev || prev.network !== network) return prev;
+          const nextSnaps = { ...prev.snapshots };
+          for (const s of payload.snapshots) {
+            nextSnaps[s.assetId] = s;
+          }
+          return {
+            ...prev,
+            latestLedger: payload.ledgerSequence || prev.latestLedger,
+            lastTickAt: payload.checkedAt || prev.lastTickAt,
+            snapshots: nextSnaps,
+          };
+        });
+      } catch {
+        void refreshState(network);
+      }
     });
-    es.addEventListener('alert', () => void refreshState(network));
-    es.addEventListener('seat_triggered', () => void refreshState(network));
-    es.addEventListener('seat_armed', () => void refreshState(network));
-    es.addEventListener('snapshot', () => void refreshState(network));
+
+    es.addEventListener('alert', (ev) => {
+      try {
+        const alert = JSON.parse((ev as MessageEvent).data) as CanaryAlert;
+        if (alert.network !== network) return;
+        setData((prev) => {
+          if (!prev || prev.network !== network) return prev;
+          if (prev.alerts.some((a) => a.id === alert.id)) return prev;
+          return { ...prev, alerts: [alert, ...prev.alerts].slice(0, 100) };
+        });
+      } catch {
+        void refreshState(network);
+      }
+    });
+
+    const handleSeatEvent = (ev: Event) => {
+      try {
+        const seat = JSON.parse((ev as MessageEvent).data) as EjectorSeat;
+        if (seat.network !== network) return;
+        setData((prev) => {
+          if (!prev || prev.network !== network) return prev;
+          const exists = prev.seats.some((s) => s.id === seat.id);
+          const seats = exists
+            ? prev.seats.map((s) => (s.id === seat.id ? seat : s))
+            : [seat, ...prev.seats];
+          return { ...prev, seats };
+        });
+      } catch {
+        void refreshState(network);
+      }
+    };
+
+    es.addEventListener('seat_triggered', handleSeatEvent);
+    es.addEventListener('seat_armed', handleSeatEvent);
+
+    es.addEventListener('snapshot', (ev) => {
+      try {
+        const snap = JSON.parse((ev as MessageEvent).data) as AssetSnapshot;
+        if (snap.network !== network) return;
+        setData((prev) => {
+          if (!prev || prev.network !== network) return prev;
+          return {
+            ...prev,
+            snapshots: { ...prev.snapshots, [snap.assetId]: snap },
+          };
+        });
+      } catch {
+        void refreshState(network);
+      }
+    });
+
     es.onerror = () => setSseConnected(false);
 
     return () => {

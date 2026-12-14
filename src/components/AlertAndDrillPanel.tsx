@@ -1,5 +1,5 @@
 import { AlertTriangle, ExternalLink, Flame, FlaskConical, Siren } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   CanaryAlert,
   NetworkId,
@@ -34,6 +34,16 @@ export function AlertAndDrillPanel({
   const [triggerType, setTriggerType] = useState<TriggerType>('FLAG_TOGGLE');
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTab(network === 'testnet' ? 'testnet' : 'drill');
+  }, [network]);
+
+  useEffect(() => {
+    if (!assets.some((a) => a.id === drillAssetId)) {
+      setDrillAssetId(assets[0]?.id || '');
+    }
+  }, [assets, drillAssetId]);
 
   async function handleDrill() {
     const targetId = drillAssetId || assets[0]?.id;
