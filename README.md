@@ -1,5 +1,7 @@
 # stellar-canary-terminal
 
+[![CI](https://github.com/stellar-canary/stellar-canary-terminal/actions/workflows/ci.yml/badge.svg)](https://github.com/stellar-canary/stellar-canary-terminal/actions/workflows/ci.yml)
+
 Security Operations Terminal dashboard for **Stellar Canary**, built with React 18, TypeScript, Vite, and Tailwind CSS v4.
 
 ---
@@ -9,8 +11,8 @@ Security Operations Terminal dashboard for **Stellar Canary**, built with React 
 - **Mainnet & Testnet Switcher:** Inspect live Circle/UltraStellar/Aquarius/Stronghold issuers on Mainnet or switch to Testnet for live-fire testing.
 - **5-Second Live Heartbeat & Ledger Counter:** Subscribes to `/api/stream` (SSE) for instant updates on every Watchtower tick, alert, and Ejector Seat execution.
 - **Public Asset Trust Registry:** Displays Trust Score & Grade (`A+`–`F`), native Stellar protocol flag pills (`CLAWBACK`, `REVOCABLE`, `IMMUTABLE`, `MUTABLE`), multisig signer quorum, `stellar.toml` SHA-256 verification status, circulating supply, and an inline **Track Asset (`CODE:ISSUER`)** form.
-- **Asset Inspector Modal:** Full breakdown of score deductions, individual signers & weights, thresholds (`low/med/high`), SDEX XLM bid depth, and Stellar Expert explorer links.
-- **Non-Custodial Ejector Seat Console:** Configure exit asset (`USDC` / `XLM`), max amount, min output slippage floor, trigger bitmask checkboxes, and severity threshold; inspect/copy the generated unsigned Stellar XDR; disarm or manually eject at any time.
+- **Asset Inspector Modal:** Full breakdown of score deductions, individual signers & weights, thresholds (`low/med/high`), SDEX XLM bid depth, Trust Score timeline chart, historical snapshots table, and Stellar Expert explorer links.
+- **Non-Custodial Ejector Seat Console:** Configure exit asset (`USDC` / `XLM`), max amount, min output slippage floor, trigger bitmask checkboxes, and severity threshold; inspect/copy the generated unsigned Stellar XDR, sign & submit SDEX escape, SAC `approve`, or Soroban `arm_seat` transactions directly via Freighter; disarm or manually eject at any time.
 - **Canary Drill & Testnet Live-Fire Lab:**
   - *Instant Drill:* Simulate any red-flag event on any watched asset.
   - *Real Testnet Live-Fire:* Spin up a Friendbot-funded issuer & holder, arm a seat on `CNRY`, broadcast real on-chain `setOptions` / `payment` mutations, and view the resulting Stellar Expert `txHash`.
@@ -21,8 +23,9 @@ Security Operations Terminal dashboard for **Stellar Canary**, built with React 
 
 | File | Purpose |
 |---|---|
-| [`src/App.tsx`](./src/App.tsx) | Top-level state, SSE subscription, Freighter wallet connect, and layout |
-| [`src/api.ts`](./src/api.ts) | Typed REST client for `stellar-canary-watchtower` |
+| [`src/App.tsx`](./src/App.tsx) | Top-level state, direct SSE event patching, Freighter wallet connect, and layout |
+| [`src/api.ts`](./src/api.ts) | Typed REST client for `stellar-canary-watchtower` (supports `VITE_API_BASE_URL`) |
+| [`src/wallet.ts`](./src/wallet.ts) | Freighter v2/v3 & legacy wallet adapter (`connectFreighterWallet`, `signTransactionWithFreighter`) |
 | [`src/types.ts`](./src/types.ts) | Frontend TypeScript models & trigger bitmask constants |
 | [`src/components/HeaderBar.tsx`](./src/components/HeaderBar.tsx) | Network switcher, 5s heartbeat, ledger badge, wallet input |
 | [`src/components/AssetTable.tsx`](./src/components/AssetTable.tsx) | Live Asset Trust Registry & Track Asset form |
@@ -35,13 +38,15 @@ Security Operations Terminal dashboard for **Stellar Canary**, built with React 
 ## Commands
 
 ```bash
+cp .env.example .env
 npm install
 npm run dev     # starts Vite dev server on http://localhost:5173 (proxies /api -> http://localhost:4001)
 npm run build   # type-checks (tsc -b) and builds production bundle to dist/
+npm test        # runs unit tests for the Freighter wallet adapter
 npm run preview # previews production build
 ```
 
-Make sure `stellar-canary-watchtower` is running on port `4001` so `/api/*` requests proxy cleanly.
+Make sure `stellar-canary-watchtower` is running on port `4001` (or set `VITE_API_BASE_URL` in `.env` for production builds).
 
 ---
 
@@ -67,6 +72,6 @@ Make sure `stellar-canary-watchtower` is running on port `4001` so `/api/*` requ
 
 ## Contributing & License
 
-Pull requests are welcome. Run `npm run build` (`tsc -b && vite build`) before submitting.
+Contributions are welcome! See [CONTRIBUTING.md](./CONTRIBUTING.md) and [SECURITY.md](./SECURITY.md). Run `npm run build && npm test` before submitting a PR.
 
 Licensed under the [MIT License](./LICENSE).
