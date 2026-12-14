@@ -30,6 +30,11 @@ interface EjectorSeatPanelProps {
   }) => Promise<void>;
   onDisarmSeat: (id: string) => Promise<void>;
   onManualEject: (id: string) => Promise<void>;
+  onSignAndSubmit?: (
+    seatId: string,
+    xdr: string,
+    target: 'horizon' | 'soroban'
+  ) => Promise<{ hash: string; status: string }>;
 }
 
 const TRIGGERS = [
@@ -50,6 +55,7 @@ export function EjectorSeatPanel({
   onArmSeat,
   onDisarmSeat,
   onManualEject,
+  onSignAndSubmit,
 }: EjectorSeatPanelProps) {
   const [exitAsset, setExitAsset] = useState<'USDC' | 'XLM'>('XLM');
   const [amount, setAmount] = useState('100');
@@ -61,6 +67,8 @@ export function EjectorSeatPanel({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [signingId, setSigningId] = useState<string | null>(null);
+  const [signResult, setSignResult] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (!selectedAssetId && assets.length > 0) {
@@ -102,6 +110,20 @@ export function EjectorSeatPanel({
     void navigator.clipboard.writeText(xdr);
     setCopiedId(id);
     setTimeout(() => setCopiedId(null), 1500);
+  }
+
+  async function handleSignXdr(seatId: string, xdr: string, target: 'horizon' | 'soroban') {
+    if (!onSignAndSubmit) return;
+    setError(null);
+    setSigningId(seatId);
+    try {
+      const res = await onSignAndSubmit(seatId, xdr, target);
+      setSignResult((prev) => ({ ...prev, [seatId]: res.hash }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Freighter signing failed');
+    } finally {
+      setSigningId(null);
+    }
   }
 
   return (
@@ -270,36 +292,73 @@ export function EjectorSeatPanel({
                 </div>
               )}
 
-              {seat.executionTxHash && (
+              {(seat.executionTxHash || seat.onChainSeatTxHash || signResult[seat.id]) && (
                 <a
                   href={`https://stellar.expert/explorer/${
                     seat.network === 'mainnet' ? 'public' : 'testnet'
-                  }/tx/${seat.executionTxHash}`}
+                  }/tx/${seat.executionTxHash || seat.onChainSeatTxHash || signResult[seat.id]}`}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-1 text-[11px] font-mono text-sky-300 hover:underline"
                 >
-                  Verified On-Chain Exit Tx: {seat.executionTxHash.slice(0, 14)}...
+                  Verified On-Chain Tx:{' '}
+                  {(seat.executionTxHash || seat.onChainSeatTxHash || signResult[seat.id]).slice(
+                    0,
+                    14
+                  )}
+                  ...
                   <ExternalLink className="w-3 h-3" />
                 </a>
               )}
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => copyXdr(seat.id, seat.unsignedXdr)}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-mono"
-                >
-                  {copiedId === seat.id ? (
-                    <>
-                      <Check className="w-3 h-3 text-emerald-400" /> Copied XDR
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3 h-3" /> Copy Escape XDR
-                    </>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => copyXdr(seat.id, seat.unsignedXdr)}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-mono"
+                  >
+                    {copiedId === seat.id ? (
+                      <>
+                        <Check className="w-3 h-3 text-emerald-400" /> Copied XDR
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3" /> Copy Escape XDR
+                      </>
+                    )}
+                  </button>
+                  {onSignAndSubmit && seat.status === 'armed' && (
+                    <button
+                      type="button"
+                      disabled={signingId === seat.id}
+                      onClick={() => void handleSignXdr(seat.id, seat.unsignedXdr, 'horizon')}
+                      className="px-2 py-1 rounded bg-sky-500/20 hover:bg-sky-500/30 disabled:opacity-50 text-sky-200 border border-sky-500/30 text-[11px]"
+                    >
+                      {signingId === seat.id ? 'Signing...' : 'Sign & Submit Escape'}
+                    </button>
                   )}
-                </button>
+                  {onSignAndSubmit && seat.sacApproveXdr && seat.status === 'armed' && (
+                    <button
+                      type="button"
+                      disabled={signingId === seat.id}
+                      onClick={() => void handleSignXdr(seat.id, seat.sacApproveXdr!, 'soroban')}
+                      className="px-2 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-50 text-emerald-200 border border-emerald-500/30 text-[11px]"
+                    >
+                      Sign SAC Approve
+                    </button>
+                  )}
+                  {onSignAndSubmit && seat.sorobanArmXdr && seat.status === 'armed' && (
+                    <button
+                      type="button"
+                      disabled={signingId === seat.id}
+                      onClick={() => void handleSignXdr(seat.id, seat.sorobanArmXdr!, 'soroban')}
+                      className="px-2 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 disabled:opacity-50 text-amber-200 border border-amber-500/30 text-[11px]"
+                    >
+                      Sign Soroban Arm
+                    </button>
+                  )}
+                </div>
 
                 {seat.status === 'armed' && (
                   <div className="flex items-center gap-1.5">

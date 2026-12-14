@@ -1,7 +1,11 @@
-import { NetworkId, TriggerType, WatchtowerStateResponse } from './types';
+import { AssetHistoryResponse, NetworkId, TriggerType, WatchtowerStateResponse } from './types';
+
+export const API_BASE = (
+  (import.meta as unknown as { env?: { VITE_API_BASE_URL?: string } }).env?.VITE_API_BASE_URL || ''
+).replace(/\/$/, '');
 
 async function requestJson<T>(url: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
+  const res = await fetch(`${API_BASE}${url}`, {
     headers: { 'Content-Type': 'application/json' },
     ...options,
   });
@@ -14,6 +18,10 @@ async function requestJson<T>(url: string, options?: RequestInit): Promise<T> {
 
 export function fetchState(network: NetworkId): Promise<WatchtowerStateResponse> {
   return requestJson(`/api/state?network=${network}`);
+}
+
+export function fetchAssetHistory(id: string): Promise<AssetHistoryResponse> {
+  return requestJson(`/api/assets/${encodeURIComponent(id)}/history`);
 }
 
 export function addWatchedAsset(body: {
@@ -73,5 +81,17 @@ export function mutateSandbox(action: 'enable_clawback' | 'rotate_signer' | 'min
   return requestJson('/api/testnet/sandbox/mutate', {
     method: 'POST',
     body: JSON.stringify({ action }),
+  });
+}
+
+export function submitSignedXdr(body: {
+  network: NetworkId;
+  signedXdr: string;
+  target: 'horizon' | 'soroban';
+  seatId?: string;
+}): Promise<{ hash: string; status: string }> {
+  return requestJson('/api/tx/submit', {
+    method: 'POST',
+    body: JSON.stringify(body),
   });
 }

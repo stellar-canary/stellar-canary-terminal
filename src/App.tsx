@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  API_BASE,
   addWatchedAsset,
   armEjectorSeat,
   createSandbox,
@@ -9,7 +10,9 @@ import {
   mutateSandbox,
   removeWatchedAsset,
   simulateIncident,
+  submitSignedXdr,
 } from './api';
+import { connectFreighterWallet, signTransactionWithFreighter } from './wallet';
 import { AlertAndDrillPanel } from './components/AlertAndDrillPanel';
 import { AssetInspector } from './components/AssetInspector';
 import { AssetTable } from './components/AssetTable';
@@ -53,7 +56,7 @@ export default function App() {
 
   // Live SSE stream from Watchtower
   useEffect(() => {
-    const es = new EventSource('/api/stream');
+    const es = new EventSource(`${API_BASE}/api/stream`);
     es.addEventListener('connected', () => setSseConnected(true));
     es.addEventListener('tick', () => {
       setCountdownSec(5);
@@ -72,16 +75,15 @@ export default function App() {
   }, [network, refreshState]);
 
   async function handleConnectFreighter() {
-    const freighter = (window as unknown as { freighterApi?: { getPublicKey: () => Promise<string> } })
-      .freighterApi;
-    if (freighter) {
-      try {
-        const key = await freighter.getPublicKey();
-        if (key) setWalletAddress(key);
+    try {
+      const key = await connectFreighterWallet();
+      if (key) {
+        setWalletAddress(key);
         return;
-      } catch {
-        // Fallback below
       }
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Freighter connection failed');
+      return;
     }
     if (data?.sandbox?.holderPublic) {
       setWalletAddress(data.sandbox.holderPublic);
@@ -90,6 +92,17 @@ export default function App() {
         'Freighter browser extension not detected. Paste any Stellar G... address or launch the Testnet Sandbox to auto-populate a funded holder key.'
       );
     }
+  }
+
+  async function handleSignAndSubmitSeatXdr(
+    seatId: string,
+    xdr: string,
+    target: 'horizon' | 'soroban'
+  ) {
+    const signedXdr = await signTransactionWithFreighter(xdr, network, walletAddress || undefined);
+    const res = await submitSignedXdr({ network, signedXdr, target, seatId });
+    await refreshState(network);
+    return res;
   }
 
   const assets = data?.assets ?? [];
@@ -187,6 +200,7 @@ export default function App() {
               await manualEjectSeat(id);
               await refreshState(network);
             }}
+            onSignAndSubmit={handleSignAndSubmitSeatXdr}
           />
 
           <AlertAndDrillPanel
