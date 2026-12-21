@@ -3,6 +3,7 @@ import {
   API_BASE,
   addWatchedAsset,
   armEjectorSeat,
+  clearSimulatedAlerts,
   createSandbox,
   disarmEjectorSeat,
   fetchState,
@@ -128,6 +129,13 @@ export default function App() {
 
     es.addEventListener('seat_triggered', handleSeatEvent);
     es.addEventListener('seat_armed', handleSeatEvent);
+
+    es.addEventListener('alerts_cleared', () => {
+      setData((prev) => {
+        if (!prev) return prev;
+        return { ...prev, alerts: prev.alerts.filter((al) => !al.simulated) };
+      });
+    });
 
     es.addEventListener('snapshot', (ev) => {
       try {
@@ -301,6 +309,10 @@ export default function App() {
             onMutateSandbox={async (action) => {
               await mutateSandbox(action);
               await refreshState('testnet');
+            }}
+            onClearDrills={async () => {
+              await clearSimulatedAlerts();
+              await refreshState(network);
             }}
           />
         </div>

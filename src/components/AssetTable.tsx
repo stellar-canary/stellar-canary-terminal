@@ -1,6 +1,7 @@
-import { Eye, Plus, ShieldCheck, Trash2, Zap } from 'lucide-react';
+import { Eye, Plus, Search, ShieldCheck, Trash2, Zap } from 'lucide-react';
 import { useState } from 'react';
 import { AssetSnapshot, NetworkId, WatchedAsset } from '../types';
+import { AssetSortMode, filterAndSortAssets } from '../utils';
 
 interface AssetTableProps {
   network: NetworkId;
@@ -35,6 +36,10 @@ export function AssetTable({
   const [issuer, setIssuer] = useState('');
   const [adding, setAdding] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortMode, setSortMode] = useState<AssetSortMode>('default');
+
+  const visibleAssets = filterAndSortAssets(assets, snapshots, searchQuery, sortMode);
 
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();
@@ -99,6 +104,32 @@ export function AssetTable({
         </div>
       )}
 
+      <div className="px-4 py-2 border-b border-slate-800/70 bg-slate-900/30 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="relative flex-1 min-w-[200px] max-w-xs">
+          <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Filter by code, domain, or issuer..."
+            className="w-full pl-8 pr-2.5 py-1 rounded-md bg-slate-900 border border-slate-800 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-slate-600"
+          />
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] text-slate-400">Sort:</span>
+          <select
+            value={sortMode}
+            onChange={(e) => setSortMode(e.target.value as AssetSortMode)}
+            className="px-2 py-1 rounded-md bg-slate-900 border border-slate-800 text-xs text-slate-200 focus:outline-none focus:border-slate-600"
+          >
+            <option value="default">Default</option>
+            <option value="risk_asc">Riskiest First</option>
+            <option value="risk_desc">Safest First</option>
+            <option value="supply_desc">Highest Supply</option>
+          </select>
+        </div>
+      </div>
+
       <div className="overflow-x-auto">
         <table className="w-full text-left border-collapse">
           <thead>
@@ -113,7 +144,7 @@ export function AssetTable({
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/60 text-xs">
-            {assets.map((asset) => {
+            {visibleAssets.map((asset) => {
               const snap = snapshots[asset.id];
               const score = snap?.risk.score ?? 0;
               const grade = snap?.risk.grade ?? '—';

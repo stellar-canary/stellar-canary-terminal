@@ -1,4 +1,4 @@
-import { AlertTriangle, ExternalLink, Flame, FlaskConical, Siren } from 'lucide-react';
+import { AlertTriangle, ExternalLink, Flame, FlaskConical, Siren, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import {
   CanaryAlert,
@@ -7,6 +7,7 @@ import {
   TriggerType,
   WatchedAsset,
 } from '../types';
+import { AlertFilterMode, filterAlerts } from '../utils';
 
 interface AlertAndDrillPanelProps {
   network: NetworkId;
@@ -16,6 +17,7 @@ interface AlertAndDrillPanelProps {
   onSimulate: (assetId: string, triggerType: TriggerType) => Promise<void>;
   onCreateSandbox: () => Promise<void>;
   onMutateSandbox: (action: 'enable_clawback' | 'rotate_signer' | 'mint_spike') => Promise<void>;
+  onClearDrills?: () => Promise<void>;
 }
 
 export function AlertAndDrillPanel({
@@ -26,6 +28,7 @@ export function AlertAndDrillPanel({
   onSimulate,
   onCreateSandbox,
   onMutateSandbox,
+  onClearDrills,
 }: AlertAndDrillPanelProps) {
   const [tab, setTab] = useState<'drill' | 'testnet'>(
     network === 'testnet' ? 'testnet' : 'drill'
@@ -34,6 +37,10 @@ export function AlertAndDrillPanel({
   const [triggerType, setTriggerType] = useState<TriggerType>('FLAG_TOGGLE');
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [alertFilter, setAlertFilter] = useState<AlertFilterMode>('all');
+
+  const visibleAlerts = filterAlerts(alerts, alertFilter);
+  const hasDrills = alerts.some((al) => al.simulated);
 
   useEffect(() => {
     setTab(network === 'testnet' ? 'testnet' : 'drill');
@@ -229,21 +236,53 @@ export function AlertAndDrillPanel({
       </div>
 
       {/* Live Red-Flag Alert Stream */}
-      <div className="px-4 py-2.5 border-b border-slate-800/80 flex items-center justify-between">
+      <div className="px-4 py-2.5 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs font-semibold text-white flex items-center gap-1.5">
           <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
           Red-Flag Alert Feed
+          <span className="text-[11px] font-mono text-slate-400 font-normal">
+            ({visibleAlerts.length})
+          </span>
         </span>
-        <span className="text-[11px] font-mono text-slate-400">{alerts.length} alerts</span>
+        <div className="flex items-center gap-1.5">
+          <div className="inline-flex rounded-md bg-slate-900 p-0.5 border border-slate-800 text-[10px]">
+            {(['all', 'onchain', 'drill'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => setAlertFilter(mode)}
+                className={`px-2 py-0.5 rounded capitalize transition ${
+                  alertFilter === mode
+                    ? 'bg-rose-500/20 text-rose-200'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {mode === 'onchain' ? 'On-Chain' : mode}
+              </button>
+            ))}
+          </div>
+          {onClearDrills && hasDrills && (
+            <button
+              type="button"
+              onClick={() => void onClearDrills()}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px]"
+              title="Clear simulated drill alerts"
+            >
+              <Trash2 className="w-3 h-3" /> Clear Drills
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="p-4 space-y-2 max-h-80 overflow-y-auto text-xs">
-        {alerts.length === 0 ? (
+        {visibleAlerts.length === 0 ? (
           <p className="text-slate-500 text-center py-6">
-            All watched issuers are clean. No red flags detected.
+            {alerts.length === 0
+              ? 'All watched issuers are clean. No red flags detected.'
+              : 'No alerts match the selected filter.'}
           </p>
         ) : (
-          alerts.map((al) => (
+          visibleAlerts.map((al) => (
             <div
               key={al.id}
               className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 space-y-1"
@@ -255,6 +294,19 @@ export function AlertAndDrillPanel({
                 </span>
               </div>
               <p className="text-slate-300 text-[11px]">{al.details}</p>
+              {al.onChainTxHash && (
+                <a
+                  href={`https://stellar.expert/explorer/${
+                    al.network === 'mainnet' ? 'public' : 'testnet'
+                  }/tx/${al.onChainTxHash}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-[10px] font-mono text-sky-300 hover:underline"
+                >
+                  On-Chain Alert Tx: {al.onChainTxHash.slice(0, 14)}...
+                  <ExternalLink className="w-2.5 h-2.5" />
+                </a>
+              )}
               <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 pt-0.5">
                 <span>SHA-256: {al.evidenceHash.slice(0, 16)}...</span>
                 <span>
