@@ -1,4 +1,10 @@
-import { AssetHistoryResponse, NetworkId, TriggerType, WatchtowerStateResponse } from './types';
+import {
+  AssetHistoryResponse,
+  EscapeQuoteResponse,
+  NetworkId,
+  TriggerType,
+  WatchtowerStateResponse,
+} from './types';
 
 export const API_BASE = (
   (import.meta as unknown as { env?: { VITE_API_BASE_URL?: string } }).env?.VITE_API_BASE_URL || ''
@@ -94,4 +100,25 @@ export function submitSignedXdr(body: {
     method: 'POST',
     body: JSON.stringify(body),
   });
+}
+
+export function fetchEscapeQuote(params: {
+  network: NetworkId;
+  assetId: string;
+  exitAsset: 'USDC' | 'XLM';
+  amount: string;
+  slippageBps?: number;
+}): Promise<EscapeQuoteResponse> {
+  const qs = new URLSearchParams({
+    network: params.network,
+    assetId: params.assetId,
+    exitAsset: params.exitAsset,
+    amount: params.amount,
+    slippageBps: String(params.slippageBps ?? 300),
+  });
+  return requestJson(`/api/quote?${qs.toString()}`);
+}
+
+export function clearSimulatedAlerts(): Promise<{ ok: boolean; removedCount: number }> {
+  return requestJson('/api/alerts/simulated', { method: 'DELETE' });
 }

@@ -173,3 +173,12 @@ export interface AssetHistoryResponse {
   history: AssetSnapshot[];
   alerts: CanaryAlert[];
 }
+
+export interface EscapeQuoteResponse {
+  hasLiquidity: boolean;
+  estimatedExitAmount: string;
+  suggestedMinExitAmount: string;
+  pricePerUnit: string;
+  path: string[];
+  slippageBps: number;
+}

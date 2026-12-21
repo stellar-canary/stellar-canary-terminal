@@ -1,13 +1,16 @@
 import { Check, Copy, ExternalLink, ShieldOff, Zap } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { fetchEscapeQuote } from '../api';
 import {
   EjectorSeat,
+  EscapeQuoteResponse,
   NetworkId,
   TRIGGER_CRITICAL_SCORE,
   TRIGGER_FLAG_TOGGLE,
   TRIGGER_SIGNER_CHANGE,
   TRIGGER_SUPPLY_SPIKE,
   TRIGGER_TOML_TAMPER,
+  WatchtowerStateResponse,
   WatchedAsset,
 } from '../types';
 
@@ -15,6 +18,7 @@ interface EjectorSeatPanelProps {
   network: NetworkId;
   assets: WatchedAsset[];
   seats: EjectorSeat[];
+  soroban?: WatchtowerStateResponse['soroban'];
   walletAddress: string;
   selectedAssetId: string;
   onSelectAssetId: (id: string) => void;
@@ -49,6 +53,7 @@ export function EjectorSeatPanel({
   network,
   assets,
   seats,
+  soroban,
   walletAddress,
   selectedAssetId,
   onSelectAssetId,
@@ -69,12 +74,47 @@ export function EjectorSeatPanel({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [signingId, setSigningId] = useState<string | null>(null);
   const [signResult, setSignResult] = useState<Record<string, string>>({});
+  const [slippageBps, setSlippageBps] = useState(300);
+  const [quote, setQuote] = useState<EscapeQuoteResponse | null>(null);
+  const [quoting, setQuoting] = useState(false);
 
   useEffect(() => {
     if (!selectedAssetId && assets.length > 0) {
       onSelectAssetId(assets[0].id);
     }
   }, [assets, selectedAssetId, onSelectAssetId]);
+
+  useEffect(() => {
+    const num = Number.parseFloat(amount);
+    if (!selectedAssetId || !Number.isFinite(num) || num <= 0) {
+      setQuote(null);
+      return;
+    }
+    let cancelled = false;
+    setQuoting(true);
+    const timer = setTimeout(() => {
+      void fetchEscapeQuote({
+        network,
+        assetId: selectedAssetId,
+        exitAsset,
+        amount: amount.trim(),
+        slippageBps,
+      })
+        .then((res) => {
+          if (!cancelled) setQuote(res);
+        })
+        .catch(() => {
+          if (!cancelled) setQuote(null);
+        })
+        .finally(() => {
+          if (!cancelled) setQuoting(false);
+        });
+    }, 350);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [network, selectedAssetId, exitAsset, amount, slippageBps]);
 
   function toggleFlag(flag: number) {
     setTriggerMask((prev) => (prev & flag ? prev & ~flag : prev | flag));
@@ -128,14 +168,30 @@ export function EjectorSeatPanel({
 
   return (
     <section className="rounded-xl border border-slate-800/90 bg-[#111827]/90 overflow-hidden flex flex-col">
-      <div className="px-4 py-3 border-b border-slate-800">
-        <h2 className="text-sm font-semibold text-white flex items-center gap-2">
-          <Zap className="w-4 h-4 text-amber-400" />
-          Non-Custodial Ejector Seat Console
-        </h2>
-        <p className="text-xs text-slate-400">
-          Tokens never leave your wallet. Arm an automated exit policy &amp; inspect the real Stellar XDR.
-        </p>
+      <div className="px-4 py-3 border-b border-slate-800 flex items-start justify-between gap-2">
+        <div>
+          <h2 className="text-sm font-semibold text-white flex items-center gap-2">
+            <Zap className="w-4 h-4 text-amber-400" />
+            Non-Custodial Ejector Seat Console
+          </h2>
+          <p className="text-xs text-slate-400">
+            Tokens never leave your wallet. Arm an automated exit policy &amp; inspect the real Stellar XDR.
+          </p>
+        </div>
+        {soroban?.configured && soroban.contractId && (
+          <a
+            href={`https://stellar.expert/explorer/${
+              network === 'mainnet' ? 'public' : 'testnet'
+            }/contract/${soroban.contractId}`}
+            target="_blank"
+            rel="noreferrer"
+            className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-mono text-[10px] hover:bg-emerald-500/25"
+            title="View deployed Soroban EjectorSeat contract"
+          >
+            Soroban: {soroban.contractId.slice(0, 6)}...{soroban.contractId.slice(-4)}
+            <ExternalLink className="w-2.5 h-2.5" />
+          </a>
+        )}
       </div>
 
       <form onSubmit={handleSubmit} className="p-4 space-y-3 border-b border-slate-800/80 text-xs">
@@ -188,6 +244,51 @@ export function EjectorSeatPanel({
               required
             />
           </div>
+        </div>
+
+        {/* Live SDEX Quote & Slippage Presets */}
+        <div className="p-2.5 rounded-lg bg-slate-900/80 border border-slate-800 space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] text-slate-400">
+              {quoting
+                ? 'Fetching SDEX path quote...'
+                : quote?.hasLiquidity
+                ? `Est: ${Number.parseFloat(quote.estimatedExitAmount).toFixed(4)} ${exitAsset} (${quote.path.join(' → ')})`
+                : 'No direct SDEX liquidity path found'}
+            </span>
+            <div className="flex items-center gap-1">
+              {[100, 300, 500, 1000].map((bps) => (
+                <button
+                  type="button"
+                  key={bps}
+                  onClick={() => setSlippageBps(bps)}
+                  className={`px-1.5 py-0.5 rounded font-mono text-[10px] border transition ${
+                    slippageBps === bps
+                      ? 'bg-amber-500/20 border-amber-500/50 text-amber-200'
+                      : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {bps / 100}%
+                </button>
+              ))}
+            </div>
+          </div>
+          {quote?.hasLiquidity && (
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="font-mono text-slate-400">
+                Suggested Min ({slippageBps / 100}% slip):{' '}
+                <strong className="text-emerald-300">{quote.suggestedMinExitAmount}</strong>{' '}
+                {exitAsset}
+              </span>
+              <button
+                type="button"
+                onClick={() => setMinExitAmount(quote.suggestedMinExitAmount)}
+                className="px-2 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-500/30 text-[10px] font-medium"
+              >
+                Apply Suggested Min
+              </button>
+            </div>
+          )}
         </div>
 
         <div>

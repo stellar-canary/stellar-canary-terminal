@@ -264,6 +264,7 @@ export default function App() {
             network={network}
             assets={assets}
             seats={seats}
+            soroban={data?.soroban}
             walletAddress={walletAddress}
             selectedAssetId={selectedSeatAssetId}
             onSelectAssetId={setSelectedSeatAssetId}
