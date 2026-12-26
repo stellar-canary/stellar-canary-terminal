@@ -213,6 +213,7 @@ export default function App() {
         latestLedger={data?.latestLedger ?? 0}
         countdownSec={countdownSec}
         sseConnected={sseConnected}
+        streamActive={data?.streamActive}
         walletAddress={walletAddress}
         onWalletChange={setWalletAddress}
         onConnectFreighter={() => void handleConnectFreighter()}
@@ -256,8 +257,8 @@ export default function App() {
           snapshots={snapshots}
           onInspect={(asset) => setInspectedAsset(asset)}
           onSelectForSeat={(asset) => setSelectedSeatAssetId(asset.id)}
-          onAddAsset={async (code, issuer) => {
-            await addWatchedAsset({ network, code, issuer });
+          onAddAsset={async (code, issuer, governanceProfile) => {
+            await addWatchedAsset({ network, code, issuer, governanceProfile });
             await refreshState(network);
           }}
           onRemoveAsset={async (id) => {

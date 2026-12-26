@@ -55,9 +55,20 @@ export function AssetInspector({ asset, snapshot, onClose }: AssetInspectorProps
       <div className="bg-[#111827] border border-slate-700 rounded-xl max-w-2xl w-full max-h-[88vh] overflow-y-auto shadow-2xl">
         <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between sticky top-0 bg-[#111827]">
           <div>
-            <h3 className="text-base font-bold text-white">
-              {asset.code} — Issuer Telemetry
-            </h3>
+            <div className="flex items-center gap-2">
+              <h3 className="text-base font-bold text-white">
+                {asset.code} — Issuer Telemetry
+              </h3>
+              <span
+                className={`text-[10px] font-mono uppercase px-1.5 py-0.5 rounded border ${
+                  asset.governanceProfile === 'regulated'
+                    ? 'bg-sky-500/15 text-sky-300 border-sky-500/30'
+                    : 'bg-slate-800 text-slate-300 border-slate-700'
+                }`}
+              >
+                {asset.governanceProfile === 'regulated' ? 'Regulated' : 'Standard'}
+              </span>
+            </div>
             <p className="text-xs font-mono text-slate-400 break-all">{asset.issuer}</p>
           </div>
           <div className="flex items-center gap-2">
@@ -240,6 +251,19 @@ export function AssetInspector({ asset, snapshot, onClose }: AssetInspectorProps
                   ))}
                 </div>
               )}
+
+              {/* Embeddable Ecosystem Trust API & SVG Badge */}
+              <div className="mt-4 pt-3 border-t border-slate-800 space-y-1.5">
+                <div className="font-semibold text-slate-200 uppercase tracking-wider text-[11px]">
+                  Ecosystem Trust API &amp; Embeddable Badge
+                </div>
+                <div className="font-mono text-[11px] text-slate-300 bg-slate-900/90 border border-slate-800 rounded px-2.5 py-1.5 break-all">
+                  GET /api/trust/{asset.network}/{asset.code}/{asset.issuer}
+                </div>
+                <div className="font-mono text-[11px] text-sky-300 bg-slate-900/90 border border-slate-800 rounded px-2.5 py-1.5 break-all">
+                  ![{asset.code} Trust](/api/badge/{asset.network}/{asset.code}/{asset.issuer}.svg)
+                </div>
+              </div>
             </div>
           </div>
         )}

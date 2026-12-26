@@ -1,6 +1,7 @@
 import {
   AssetHistoryResponse,
   EscapeQuoteResponse,
+  GovernanceProfile,
   NetworkId,
   TriggerType,
   WatchtowerStateResponse,
@@ -35,6 +36,7 @@ export function addWatchedAsset(body: {
   code: string;
   issuer: string;
   label?: string;
+  governanceProfile?: GovernanceProfile;
 }) {
   return requestJson('/api/assets', {
     method: 'POST',

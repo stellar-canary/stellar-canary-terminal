@@ -1,6 +1,6 @@
 import { Eye, Plus, Search, ShieldCheck, Trash2, Zap } from 'lucide-react';
 import { useState } from 'react';
-import { AssetSnapshot, NetworkId, WatchedAsset } from '../types';
+import { AssetSnapshot, GovernanceProfile, NetworkId, WatchedAsset } from '../types';
 import { AssetSortMode, filterAndSortAssets } from '../utils';
 
 interface AssetTableProps {
@@ -9,7 +9,11 @@ interface AssetTableProps {
   snapshots: Record<string, AssetSnapshot>;
   onInspect: (asset: WatchedAsset) => void;
   onSelectForSeat: (asset: WatchedAsset) => void;
-  onAddAsset: (code: string, issuer: string) => Promise<void>;
+  onAddAsset: (
+    code: string,
+    issuer: string,
+    governanceProfile: GovernanceProfile
+  ) => Promise<void>;
   onRemoveAsset: (id: string) => Promise<void>;
 }
 
@@ -34,6 +38,8 @@ export function AssetTable({
 }: AssetTableProps) {
   const [code, setCode] = useState('');
   const [issuer, setIssuer] = useState('');
+  const [governanceProfile, setGovernanceProfile] =
+    useState<GovernanceProfile>('permissionless');
   const [adding, setAdding] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -46,7 +52,7 @@ export function AssetTable({
     setErr(null);
     setAdding(true);
     try {
-      await onAddAsset(code.trim(), issuer.trim());
+      await onAddAsset(code.trim(), issuer.trim(), governanceProfile);
       setCode('');
       setIssuer('');
     } catch (error) {
@@ -87,6 +93,15 @@ export function AssetTable({
             className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs font-mono text-white placeholder:text-slate-500 w-52 focus:outline-none focus:border-emerald-500"
             required
           />
+          <select
+            value={governanceProfile}
+            onChange={(e) => setGovernanceProfile(e.target.value as GovernanceProfile)}
+            className="px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
+            title="Issuer governance profile"
+          >
+            <option value="permissionless">Standard</option>
+            <option value="regulated">Regulated</option>
+          </select>
           <button
             type="submit"
             disabled={adding}

@@ -7,6 +7,7 @@ interface HeaderBarProps {
   latestLedger: number;
   countdownSec: number;
   sseConnected: boolean;
+  streamActive?: boolean;
   walletAddress: string;
   onWalletChange: (addr: string) => void;
   onConnectFreighter: () => void;
@@ -18,6 +19,7 @@ export function HeaderBar({
   latestLedger,
   countdownSec,
   sseConnected,
+  streamActive,
   walletAddress,
   onWalletChange,
   onConnectFreighter,
@@ -53,7 +55,7 @@ export function HeaderBar({
               }`}
             />
             <span className="text-slate-300 font-mono">
-              {sseConnected ? 'LIVE' : 'POLL'} · {countdownSec}s
+              {streamActive ? 'STREAMING' : sseConnected ? 'LIVE' : 'POLL'} · {countdownSec}s
             </span>
             <span className="text-slate-600">|</span>
             <Activity className="w-3.5 h-3.5 text-sky-400" />
